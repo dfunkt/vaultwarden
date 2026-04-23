@@ -21,15 +21,15 @@ ARG BUILDKIT_SBOM_SCAN_STAGE=true
 # - From https://hub.docker.com/r/vaultwarden/web-vault/tags,
 #   click the tag name to view the digest of the image it currently points to.
 # - From the command line:
-#     $ docker pull docker.io/vaultwarden/web-vault:v2026.11.5
-#     $ docker image inspect --format "{{.RepoDigests}}" docker.io/vaultwarden/web-vault:v2026.11.5
-#     [docker.io/vaultwarden/web-vault@sha256:a13b0237bd87c1bc141f4e6e13d9edd9cd228dc055fb3ffc6fd2bfaad15ebbd7]
+#     $ docker pull ghcr.io/dfunkt/bw_web_builds:v2026.11.5
+#     $ docker image inspect --format "{{.RepoDigests}}" ghcr.io/dfunkt/bw_web_builds:v2026.11.5
+#     [ghcr.io/dfunkt/bw_web_builds@sha256:d1a1c90bc04d74b304c88898ccb0cf31ce955f1af4cb10f7b32e550d0d007595]
 #
 # - Conversely, to get the tag name from the digest:
-#     $ docker image inspect --format "{{.RepoTags}}" docker.io/vaultwarden/web-vault@sha256:a13b0237bd87c1bc141f4e6e13d9edd9cd228dc055fb3ffc6fd2bfaad15ebbd7
-#     [docker.io/vaultwarden/web-vault:v2026.11.5]
+#     $ docker image inspect --format "{{.RepoTags}}" ghcr.io/dfunkt/bw_web_builds@sha256:d1a1c90bc04d74b304c88898ccb0cf31ce955f1af4cb10f7b32e550d0d007595
+#     [ghcr.io/dfunkt/bw_web_builds:v2026.11.5]
 #
-FROM --platform=linux/amd64 docker.io/vaultwarden/web-vault@sha256:a13b0237bd87c1bc141f4e6e13d9edd9cd228dc055fb3ffc6fd2bfaad15ebbd7 AS vault
+FROM --platform=linux/amd64 ghcr.io/dfunkt/bw_web_builds@sha256:d1a1c90bc04d74b304c88898ccb0cf31ce955f1af4cb10f7b32e550d0d007595 AS vault
 
 ########################## ALPINE BUILD IMAGES ##########################
 ## NOTE: The Alpine Base Images do not support other platforms then linux/amd64 and linux/arm64
