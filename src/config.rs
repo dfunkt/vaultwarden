@@ -1579,6 +1579,8 @@ pub const SUPPORTED_FEATURE_FLAGS: &[&str] = &[
     "post-quantum-ssh-keys",
     "windows-desktop-autotype",
     "windows-desktop-autotype-ga",
+    // DIRT
+    "inno-passkey-directory-report",
     // Key Management Team
     "innovation-sprint-shared-unlock-part-2",
     "biometrics-sdk-ipc",
