@@ -1608,6 +1608,11 @@ pub const SUPPORTED_FEATURE_FLAGS: &[&str] = &[
     "pm-32009-new-item-types",               // Clients(2026.4.0-), Mobile(2026.5.0-)
     "pm-20558-migrate-myvault-to-myitems",   // Clients(2025.12.1-2026.5.1), Mobile(2026.1.0-2026.11.0)
     "pm-35928-premium-user-health-reports",  // Browser(2026.10.0-)
+    "pm-32009-new-item-types",
+    "pm-20558-migrate-myvault-to-myitems",
+    "pm-35928-premium-user-health-reports",
+    // VFO
+    "vfo1-foundation",
 ];
 
 #[derive(Clone, Copy, Serialize)]
