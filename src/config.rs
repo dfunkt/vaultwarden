@@ -570,7 +570,7 @@ make_config! {
         /// Templates folder
         templates_folder:       String, false,  auto,   |c| storage::join_path(&c.data_folder, "templates");
         /// Session JWT key
-        rsa_key_filename:       String, false,  auto,   |c| storage::join_path(&c.data_folder, "rsa_key");
+        jwt_key_filename:       String, false,  auto,   |c| storage::join_path(&c.data_folder, "jwt_key");
         /// Web vault folder
         web_vault_folder:       String, false,  def,    "web-vault/".to_owned();
     },
@@ -1556,7 +1556,7 @@ pub enum PathType {
     IconCache,
     Attachments,
     Sends,
-    RsaKey,
+    JwtKey,
 }
 
 // Official available feature flags can be found here:
@@ -1792,8 +1792,8 @@ impl Config {
         Ok(())
     }
 
-    pub fn private_rsa_key(&self) -> String {
-        storage::with_extension(&self.rsa_key_filename(), "pem")
+    pub fn jwt_key(&self) -> String {
+        storage::with_extension(&self.jwt_key_filename(), "bin")
     }
     pub fn mail_enabled(&self) -> bool {
         let inner = &self.inner.read().unwrap().config;
@@ -1816,8 +1816,8 @@ impl Config {
             PathType::IconCache => self.icon_cache_folder(),
             PathType::Attachments => self.attachments_folder(),
             PathType::Sends => self.sends_folder(),
-            PathType::RsaKey => storage::parent(&self.private_rsa_key())
-                .ok_or_else(|| std::io::Error::other("Failed to get directory of RSA key file"))?,
+            PathType::JwtKey => storage::parent(&self.jwt_key())
+                .ok_or_else(|| std::io::Error::other("Failed to get directory of JWT key file"))?,
         };
 
         storage::operator_for_path(&path)
