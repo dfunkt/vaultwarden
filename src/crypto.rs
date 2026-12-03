@@ -24,27 +24,13 @@ pub fn rsa_private_key() -> Result<PrivateKey, Error> {
     PrivateKey::new(&mut rand::rngs::SysRng, 2048).map_err(Into::into)
 }
 
-pub fn rsa_from_pem(pem: &str) -> Result<PrivateKey, Error> {
-    use rsa::{pkcs1::DecodeRsaPrivateKey, pkcs8::DecodePrivateKey};
-    PrivateKey::from_pkcs1_pem(pem).or_else(|_e| PrivateKey::from_pkcs8_pem(pem).map_err(Into::into))
-}
-
-pub fn rsa_priv_pem(private_key: &PrivateKey) -> Result<String, Error> {
-    use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
-    Ok(private_key.to_pkcs1_pem(LineEnding::LF)?.to_string())
-}
-
-pub fn rsa_priv_der(private_key: &PrivateKey) -> Result<rsa::pkcs8::SecretDocument, Error> {
-    use rsa::pkcs1::EncodeRsaPrivateKey;
-    private_key.to_pkcs1_der().map_err(Into::into)
-}
-
 #[cfg(feature = "unsafe_test_mode")]
 pub fn rsa_pkcs8_der(private_key: &PrivateKey) -> Result<rsa::pkcs8::SecretDocument, Error> {
     use rsa::pkcs8::EncodePrivateKey;
     private_key.to_pkcs8_der().map_err(Into::into)
 }
 
+#[cfg(feature = "unsafe_test_mode")]
 pub fn rsa_pub_pkcs1_der(private_key: &PrivateKey) -> Result<rsa::pkcs8::Document, Error> {
     use rsa::pkcs1::EncodeRsaPublicKey;
     private_key.as_public_key().to_pkcs1_der().map_err(Into::into)
