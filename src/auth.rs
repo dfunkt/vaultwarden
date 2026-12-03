@@ -17,7 +17,6 @@ use chrono::{DateTime, TimeDelta, Utc};
 use ipnet::IpNet;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, errors::ErrorKind};
 use num_traits::FromPrimitive;
-use openssl::rsa::Rsa;
 use ring::hmac;
 use serde::{de::DeserializeOwned, ser::Serialize};
 
@@ -42,7 +41,7 @@ use crate::{
     sso,
 };
 
-const JWT_ALGORITHM: Algorithm = Algorithm::RS256;
+const JWT_ALGORITHM: Algorithm = Algorithm::HS512;
 
 // Limit when Bitwarden consider the token as expired
 pub static BW_EXPIRATION: TimeDelta = TimeDelta::try_minutes(5).unwrap();
@@ -69,46 +68,43 @@ static JWT_REGISTER_VERIFY_ISSUER: LazyLock<String> =
 static JWT_2FA_REMEMBER_ISSUER: LazyLock<String> = LazyLock::new(|| format!("{}|2faremember", CONFIG.domain_origin()));
 pub static JWT_WEBAUTHN_ISSUER: LazyLock<String> = LazyLock::new(|| format!("{}|webauthn", CONFIG.domain_origin()));
 
-static PRIVATE_RSA_KEY: OnceLock<EncodingKey> = OnceLock::new();
-static PUBLIC_RSA_KEY: OnceLock<DecodingKey> = OnceLock::new();
+static JWT_ENCODING_KEY: OnceLock<EncodingKey> = OnceLock::new();
+static JWT_DECODING_KEY: OnceLock<DecodingKey> = OnceLock::new();
 static PRELOGIN_KDF_KEY: OnceLock<hmac::Key> = OnceLock::new();
 
 pub async fn initialize_keys() -> Result<(), Error> {
     use std::io::Error as IoError;
 
-    let rsa_key_filename = crate::storage::file_name(&CONFIG.private_rsa_key())
-        .ok_or_else(|| IoError::other("Private RSA key path missing filename"))?;
+    let jwt_key_filename =
+        crate::storage::file_name(&CONFIG.jwt_key()).ok_or_else(|| IoError::other("JWT key path missing filename"))?;
 
-    let operator = CONFIG.opendal_operator_for_path_type(&PathType::RsaKey).map_err(IoError::other)?;
+    let operator = CONFIG.opendal_operator_for_path_type(&PathType::JwtKey).map_err(IoError::other)?;
 
-    let priv_key_buffer = match operator.read(&rsa_key_filename).await {
-        Ok(buffer) => Some(buffer),
-        Err(e) if e.kind() == opendal::ErrorKind::NotFound => None,
+    let jwt_key = match operator.read(&jwt_key_filename).await {
+        Ok(buffer) => buffer.to_vec(),
+        Err(e) if e.kind() == opendal::ErrorKind::NotFound => {
+            let mut jwt_key = vec![0u8; 64];
+            openssl::rand::rand_bytes(&mut jwt_key)?;
+            operator.write(&jwt_key_filename, jwt_key.clone()).await?;
+            info!("JWT key '{}' created correctly", CONFIG.jwt_key());
+            jwt_key
+        }
         Err(e) => return Err(e.into()),
     };
 
-    let (priv_key, priv_key_buffer) = if let Some(priv_key_buffer) = priv_key_buffer {
-        let pem = priv_key_buffer.to_vec();
-        (Rsa::private_key_from_pem(&pem)?, pem)
-    } else {
-        let rsa_key = Rsa::generate(2048)?;
-        let priv_key_buffer = rsa_key.private_key_to_pem()?;
-        operator.write(&rsa_key_filename, priv_key_buffer.clone()).await?;
-        info!("Private key '{}' created correctly", CONFIG.private_rsa_key());
-        (rsa_key, priv_key_buffer)
-    };
-
-    let enc = EncodingKey::from_rsa_der(&priv_key.private_key_to_der()?);
-    let dec = DecodingKey::from_rsa_der(&priv_key.public_key_to_der_pkcs1()?);
-    if PRIVATE_RSA_KEY.set(enc).is_err() {
-        err!("PRIVATE_RSA_KEY must only be initialized once")
-    }
-    if PUBLIC_RSA_KEY.set(dec).is_err() {
-        err!("PUBLIC_RSA_KEY must only be initialized once")
+    if jwt_key.len() < 64 {
+        err!("JWT key must be at least 64 bytes")
     }
 
-    // Derived from the RSA key, so it stays the same across restarts without storing another secret
-    let prelogin_kdf_key = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &priv_key_buffer), b"prelogin-kdf");
+    if JWT_ENCODING_KEY.set(EncodingKey::from_secret(&jwt_key)?).is_err() {
+        err!("JWT_ENCODING_KEY must only be initialized once")
+    }
+    if JWT_DECODING_KEY.set(DecodingKey::from_secret(&jwt_key)?).is_err() {
+        err!("JWT_DECODING_KEY must only be initialized once")
+    }
+
+    // Derived from the JWT key, so it stays the same across restarts without storing another secret
+    let prelogin_kdf_key = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &jwt_key), b"prelogin-kdf");
     if PRELOGIN_KDF_KEY.set(hmac::Key::new(hmac::HMAC_SHA256, prelogin_kdf_key.as_ref())).is_err() {
         err!("PRELOGIN_KDF_KEY must only be initialized once")
     }
@@ -123,7 +119,7 @@ pub fn prelogin_kdf_index(email: &str, len: usize) -> usize {
 }
 
 pub fn encode_jwt<T: Serialize>(claims: &T) -> String {
-    match jsonwebtoken::encode(&JWT_HEADER, claims, PRIVATE_RSA_KEY.wait()) {
+    match jsonwebtoken::encode(&JWT_HEADER, claims, JWT_ENCODING_KEY.wait()) {
         Ok(token) => token,
         Err(e) => panic!("Error encoding jwt {e}"),
     }
@@ -137,7 +133,7 @@ pub fn decode_jwt<T: DeserializeOwned>(token: &str, issuer: String) -> Result<T,
     validation.set_issuer(&[issuer]);
 
     let token = token.replace(char::is_whitespace, "");
-    match jsonwebtoken::decode(&token, PUBLIC_RSA_KEY.wait(), &validation) {
+    match jsonwebtoken::decode(&token, JWT_DECODING_KEY.wait(), &validation) {
         Ok(d) => Ok(d.claims),
         Err(err) => match *err.kind() {
             ErrorKind::InvalidToken => err!("Token is invalid"),
