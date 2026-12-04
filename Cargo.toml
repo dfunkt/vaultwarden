@@ -33,8 +33,6 @@ mysql = ["diesel/mysql", "diesel_migrations/mysql"]
 postgresql = ["diesel/postgres", "diesel_migrations/postgres"]
 sqlite_system = ["diesel/sqlite", "diesel_migrations/sqlite"] # Dynamically link SQLite
 sqlite = ["sqlite_system", "libsqlite3-sys/bundled"] # Statically link SQLite into the binary instead of dynamically.
-# Enable to use a vendored and statically linked openssl
-vendored_openssl = ["openssl/vendored"]
 # Enable MiMalloc memory allocator to replace the default malloc
 # This can improve performance for Alpine builds
 enable_mimalloc = ["dep:mimalloc"]
@@ -155,9 +153,9 @@ yubico_ng = { version = "1.0.0", default-features = false }
 # WebAuthn libraries
 # danger-allow-state-serialisation is needed to save the state in the db
 # danger-credential-internals is needed to support U2F to Webauthn migration
-webauthn-rs = { version = "0.5.5", features = ["conditional-ui", "danger-allow-state-serialisation", "danger-credential-internals"] }
-webauthn-rs-proto = "0.5.5"
-webauthn-rs-core = "0.5.5"
+webauthn-rs = { version = "0.6.2", features = ["conditional-ui", "danger-allow-state-serialisation", "danger-credential-internals"] }
+webauthn-rs-proto = "0.6.2"
+webauthn-rs-core = "0.6.2"
 serde_cbor_2 = { version = "0.13.0", optional = true }
 
 # Handling of URL's for WebAuthn and favicons
@@ -219,9 +217,6 @@ svg-hush = "0.9.7"
 # Used for custom short lived cookie jar during favicon extraction
 cookie = "0.18.3"
 cookie_store = "0.22.1"
-
-# Used by U2F, JWT and PostgreSQL
-openssl = "0.10.82"
 
 # CLI argument parsing
 pico-args = "0.5.0"
