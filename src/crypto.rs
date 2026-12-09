@@ -5,10 +5,7 @@ use std::num::NonZeroU32;
 
 use aws_lc_rs::{digest, hmac, pbkdf2};
 use data_encoding::{Encoding, HEXLOWER};
-use rsa::{
-    PrivateKey,
-    pkcs1::{DecodeRsaPrivateKey, EncodeRsaPrivateKey, EncodeRsaPublicKey, LineEnding},
-};
+use rsa::{PrivateKey, pkcs1::EncodeRsaPublicKey};
 
 use crate::error::Error;
 
@@ -25,18 +22,6 @@ pub fn install_rustls_crypto_provider() {
 
 pub fn rsa_private_key() -> Result<PrivateKey, Error> {
     PrivateKey::new(&mut rand::rngs::SysRng, 2048).map_err(Into::into)
-}
-
-pub fn rsa_from_pem(pem: &str) -> Result<PrivateKey, Error> {
-    PrivateKey::from_pkcs1_pem(pem).map_err(Into::into)
-}
-
-pub fn rsa_priv_pem(private_key: &PrivateKey) -> Result<String, Error> {
-    Ok(private_key.to_pkcs1_pem(LineEnding::LF)?.to_string())
-}
-
-pub fn rsa_priv_der(private_key: &PrivateKey) -> Result<rsa::pkcs8::SecretDocument, Error> {
-    private_key.to_pkcs1_der().map_err(Into::into)
 }
 
 #[cfg(feature = "unsafe_test_mode")]

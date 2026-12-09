@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use aws_lc_rs::hmac;
+use aws_lc_rs::{hmac, rand};
 use chrono::{DateTime, TimeDelta, Utc};
 use ipnet::IpNet;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, errors::ErrorKind};
@@ -29,7 +29,6 @@ use crate::{
     CONFIG,
     api::ApiResult,
     config::PathType,
-    crypto::{rsa_from_pem, rsa_priv_der, rsa_priv_pem, rsa_private_key, rsa_pub_der},
     db::{
         DbConn,
         models::{
@@ -85,7 +84,7 @@ pub async fn initialize_keys() -> Result<(), Error> {
         Ok(buffer) => buffer.to_vec(),
         Err(e) if e.kind() == opendal::ErrorKind::NotFound => {
             let mut jwt_key = vec![0u8; 64];
-            openssl::rand::rand_bytes(&mut jwt_key)?;
+            rand::fill(&mut jwt_key)?;
             operator.write(&jwt_key_filename, jwt_key.clone()).await?;
             info!("JWT key '{}' created correctly", CONFIG.jwt_key());
             jwt_key
