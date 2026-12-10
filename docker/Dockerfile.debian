@@ -56,7 +56,9 @@ RUN apt-get update && \
     apt-get install -y \
         --no-install-recommends \
         clang \
-        git
+        cmake \
+        git \
+        make
 
 # Create CARGO_HOME folder and don't download rust docs
 RUN mkdir -pv "${CARGO_HOME}" && \

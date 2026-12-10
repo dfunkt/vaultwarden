@@ -13,11 +13,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+use aws_lc_rs::hmac;
 use chrono::{DateTime, TimeDelta, Utc};
 use ipnet::IpNet;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, errors::ErrorKind};
 use num_traits::FromPrimitive;
-use ring::hmac;
 use serde::{de::DeserializeOwned, ser::Serialize};
 
 use rocket::{
@@ -29,6 +29,7 @@ use crate::{
     CONFIG,
     api::ApiResult,
     config::PathType,
+    crypto::{rsa_from_pem, rsa_priv_der, rsa_priv_pem, rsa_private_key, rsa_pub_der},
     db::{
         DbConn,
         models::{
