@@ -264,6 +264,7 @@ jobs:
             ${{ env.BASE_CACHE_FROM }}
             ${{ env.BAKE_CACHE_FROM }}
             ${{ env.BAKE_CACHE_TO }}
+            *.args.CARGO_PROFILE=release-low
             *.platform=linux/${{ matrix.arch }}
             ${{ env.TAGS }}
             *.output=type=local,dest=./output
