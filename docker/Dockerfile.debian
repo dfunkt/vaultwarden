@@ -76,7 +76,28 @@ RUN apt-get update && \
 
 COPY --from=xx /usr/bin /usr/bin
 
-# Everything from here is target platform dependant again for Debian builds
+########################## CRATE CACHE ##########################
+FROM cargo-base AS crate-cache
+
+WORKDIR /app
+
+COPY ./Cargo.*  ./
+COPY ./macros/Cargo.* ./macros/
+
+# Pre-Download all the crates needed for Vaultwarden
+RUN CARGO_HOME=/crates cargo fetch --locked && \
+    rm -rf /crates/registry/src
+
+########################## SHARED BUILD CACHE ##########################
+# Export both independent stages in the same GHCR cache.
+FROM debian-base AS shared-cache
+
+# Mount from `crate-cache` and test the cache, this will ensure shared-cache will be cached to ghcr
+# This is cached because we set `mode=max`
+RUN --mount=from=crate-cache,source=/crates/registry,target=/registry \
+    test -d /registry/index && test -d /registry/cache
+
+# Everything from here is target platform dependant again
 FROM debian-base AS build
 
 ARG TARGETARCH
@@ -105,8 +126,11 @@ RUN apt-get update && \
     cat /env-cargo
 
 WORKDIR /app
+
 RUN . /env-cargo && \
     rustup target add "${CARGO_TARGET}"
+
+COPY --from=crate-cache "/crates/registry" "${CARGO_HOME}/registry"
 
 # Copies over *only* your manifests and build files
 COPY ./Cargo.* ./rust-toolchain.toml ./build.rs ./
@@ -117,8 +141,7 @@ ARG CARGO_PROFILE=release
 # Configure the DB ARG as late as possible to not invalidate the cached layers above
 ARG DB=sqlite,mysql,postgresql
 
-# Builds your dependencies and removes the
-# dummy project, except the target folder
+# Builds your dependencies and removes the dummy project, except the target folder
 # This folder contains the compiled dependencies
 RUN . /env-cargo && \
     # Configure xx-cargo for target pkg-config and Debian transitive library lookup
@@ -136,7 +159,7 @@ RUN . /env-cargo && \
         XX_RUSTFLAGS="${XX_RUSTFLAGS} -Clink-arg=-Wl,--fix-cortex-a53-843419"; \
     fi && \
     export XX_RUSTFLAGS && \
-    PKG_CONFIG="$(command -v "$(xx-info)-pkg-config")" xx-cargo auditable build --locked --features ${DB} --profile "${CARGO_PROFILE}" && \
+    PKG_CONFIG="$(command -v "$(xx-info)-pkg-config")" xx-cargo auditable build --locked --offline --features ${DB} --profile "${CARGO_PROFILE}" --bin vaultwarden && \
     find . -not -path "./target*" -delete
 
 # Copies the complete project
@@ -149,7 +172,7 @@ ARG VW_VERSION
 RUN . /env-cargo && \
     # If the version is supplied, set it here to let cargo auditable use this
     if [ -n "${VW_VERSION:-}" ]; then \
-        cargo set-version -p vaultwarden "${VW_VERSION%% *}"; \
+        cargo set-version --offline -p vaultwarden "${VW_VERSION%% *}"; \
     fi && \
     # Make sure that we actually build the project by updating the src/main.rs timestamp
     # Also do this for build.rs to ensure the version is rechecked
@@ -170,7 +193,7 @@ RUN . /env-cargo && \
         XX_RUSTFLAGS="${XX_RUSTFLAGS} -Clink-arg=-Wl,--fix-cortex-a53-843419"; \
     fi && \
     export XX_RUSTFLAGS && \
-    PKG_CONFIG="$(command -v "$(xx-info)-pkg-config")" xx-cargo auditable build --locked --features ${DB} --profile "${CARGO_PROFILE}" && \
+    PKG_CONFIG="$(command -v "$(xx-info)-pkg-config")" xx-cargo auditable build --locked --offline --features ${DB} --profile "${CARGO_PROFILE}" && \
     if [ "${CARGO_PROFILE}" = "dev" ] ; then \
         ln -vfsr "/app/target/${CARGO_TARGET}/debug" /app/target/final ; \
     else \

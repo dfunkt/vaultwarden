@@ -54,7 +54,7 @@ RUN cargo install --locked --root /usr/local cargo-auditable@0.7.8 && \
 ########################## BUILD IMAGE ##########################
 # The musl toolchain is specific to the target, but both Cargo tools are native.
 # hadolint ignore=DL3006
-FROM --platform=$BUILDPLATFORM build_${TARGETARCH}${TARGETVARIANT} AS build
+FROM --platform=$BUILDPLATFORM build_${TARGETARCH}${TARGETVARIANT} AS alpine-base
 COPY --from=cargo-base /usr/local/bin/cargo-auditable /usr/local/bin/cargo-set-version /usr/local/bin/
 COPY --from=cargo-base /app/ /app/
 
@@ -76,6 +76,30 @@ RUN mkdir -pv "${CARGO_HOME}" && \
     rustup set profile minimal
 
 
+########################## CRATE CACHE ##########################
+FROM cargo-base AS crate-cache
+
+WORKDIR /app
+
+COPY ./Cargo.*  ./
+COPY ./macros/Cargo.* ./macros/
+
+# Pre-Download all the crates needed for Vaultwarden
+RUN CARGO_HOME=/crates cargo fetch --locked && \
+    rm -rf /crates/registry/src
+
+########################## SHARED BUILD CACHE ##########################
+# Export both independent stages in the same GHCR cache.
+FROM alpine-base AS shared-cache
+
+# Mount from `crate-cache` and test the cache, this will ensure shared-cache will be cached to ghcr
+# This is cached because we set `mode=max`
+RUN --mount=from=crate-cache,source=/crates/registry,target=/registry \
+    test -d /registry/index && test -d /registry/cache
+
+# Everything from here is target platform dependant again
+FROM alpine-base AS build
+
 ARG TARGETARCH
 ARG TARGETVARIANT
 ARG TARGETPLATFORM
@@ -90,8 +114,11 @@ RUN echo "export CARGO_TARGET=${CARGO_BUILD_TARGET}" >> /env-cargo && \
     cat /env-cargo
 
 WORKDIR /app
+
 RUN . /env-cargo && \
     rustup target add "${CARGO_TARGET}"
+
+COPY --from=crate-cache "/crates/registry" "${CARGO_HOME}/registry"
 
 # Copies over *only* your manifests and build files
 COPY ./Cargo.* ./rust-toolchain.toml ./build.rs ./
@@ -103,11 +130,10 @@ ARG CARGO_PROFILE=release
 # Enable MiMalloc to improve performance on Alpine builds
 ARG DB=sqlite,mysql,postgresql,enable_mimalloc
 
-# Builds your dependencies and removes the
-# dummy project, except the target folder
+# Builds your dependencies and removes the dummy project, except the target folder
 # This folder contains the compiled dependencies
 RUN . /env-cargo && \
-    cargo auditable build --locked --features ${DB} --profile "${CARGO_PROFILE}" --target="${CARGO_TARGET}" && \
+    cargo auditable build --locked --offline --features ${DB} --profile "${CARGO_PROFILE}" --target="${CARGO_TARGET}" --bin vaultwarden && \
     find . -not -path "./target*" -delete
 
 # Copies the complete project
@@ -120,13 +146,13 @@ ARG VW_VERSION
 RUN . /env-cargo && \
     # If the version is supplied, set it here to let cargo auditable use this
     if [ -n "${VW_VERSION:-}" ]; then \
-        cargo set-version -p vaultwarden "${VW_VERSION%% *}"; \
+        cargo set-version --offline -p vaultwarden "${VW_VERSION%% *}"; \
     fi && \
     # Make sure that we actually build the project by updating the src/main.rs timestamp
     # Also do this for build.rs to ensure the version is rechecked
     touch build.rs src/main.rs && \
     # Create a symlink to the binary target folder to easy copy the binary in the final stage
-    cargo auditable build --locked --features ${DB} --profile "${CARGO_PROFILE}" --target="${CARGO_TARGET}" && \
+    cargo auditable build --locked --offline --features ${DB} --profile "${CARGO_PROFILE}" --target="${CARGO_TARGET}" && \
     if [ "${CARGO_PROFILE}" = "dev" ] ; then \
         ln -vfsr "/app/target/${CARGO_TARGET}/debug" /app/target/final ; \
     else \

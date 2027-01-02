@@ -87,10 +87,10 @@ jobs:
           outputs: type=cacheonly
           context: .
           pull: true
-          # Only build the debian-base target for caching, no pushing needed
+          # Only build the shared-cache target for caching, no pushing needed
           push: false
-          target: debian-base
-          file: docker/Dockerfile.debian
+          target: shared-cache
+          file: docker/Dockerfile.debian # We use the `debian` file, since it shares everything needed with `alpine`
           cache-from: type=registry,ref=${{ vars.GHCR_REPO }}-buildcache:base-${{ runner.arch }}
           cache-to: type=registry,ref=${{ vars.GHCR_REPO }}-buildcache:base-${{ runner.arch }},compression=zstd,mode=max
 

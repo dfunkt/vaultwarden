@@ -45,7 +45,7 @@ ARG BUILDKIT_SBOM_SCAN_STAGE=true
         XX_RUSTFLAGS="${XX_RUSTFLAGS} -Clink-arg=-Wl,--fix-cortex-a53-843419"; \
     fi && \
     export XX_RUSTFLAGS && \
-    PKG_CONFIG="$(command -v "$(xx-info)-pkg-config")" xx-cargo auditable build --locked --features ${DB} --profile "${CARGO_PROFILE}"
+    PKG_CONFIG="$(command -v "$(xx-info)-pkg-config")" xx-cargo auditable build --locked --offline --features ${DB} --profile "${CARGO_PROFILE}"
 {%- endmacro %}
 
 FROM --platform=linux/amd64 docker.io/vaultwarden/web-vault@{{ vault_image_digest }} AS vault
@@ -81,7 +81,7 @@ FROM cargo-base AS debian-base
 {% elif base == "alpine" %}
 # The musl toolchain is specific to the target, but both Cargo tools are native.
 # hadolint ignore=DL3006
-FROM --platform=$BUILDPLATFORM {{ build_stage_image[base].image }} AS build
+FROM --platform=$BUILDPLATFORM {{ build_stage_image[base].image }} AS alpine-base
 COPY --from=cargo-base /usr/local/bin/cargo-auditable /usr/local/bin/cargo-set-version /usr/local/bin/
 COPY --from=cargo-base /app/ /app/
 {% endif %}
@@ -117,10 +117,31 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=xx /usr/bin /usr/bin
-
-# Everything from here is target platform dependant again for Debian builds
-FROM debian-base AS build
 {% endif %}
+
+########################## CRATE CACHE ##########################
+FROM cargo-base AS crate-cache
+
+WORKDIR /app
+
+COPY ./Cargo.*  ./
+COPY ./macros/Cargo.* ./macros/
+
+# Pre-Download all the crates needed for Vaultwarden
+RUN CARGO_HOME=/crates cargo fetch --locked && \
+    rm -rf /crates/registry/src
+
+########################## SHARED BUILD CACHE ##########################
+# Export both independent stages in the same GHCR cache.
+FROM {{ base }}-base AS shared-cache
+
+# Mount from `crate-cache` and test the cache, this will ensure shared-cache will be cached to ghcr
+# This is cached because we set `mode=max`
+RUN --mount=from=crate-cache,source=/crates/registry,target=/registry \
+    test -d /registry/index && test -d /registry/cache
+
+# Everything from here is target platform dependant again
+FROM {{ base }}-base AS build
 
 ARG TARGETARCH
 ARG TARGETVARIANT
@@ -153,8 +174,11 @@ RUN echo "export CARGO_TARGET=${CARGO_BUILD_TARGET}" >> /env-cargo && \
     cat /env-cargo
 
 WORKDIR /app
+
 RUN . /env-cargo && \
     rustup target add "${CARGO_TARGET}"
+
+COPY --from=crate-cache "/crates/registry" "${CARGO_HOME}/registry"
 
 # Copies over *only* your manifests and build files
 COPY ./Cargo.* ./rust-toolchain.toml ./build.rs ./
@@ -170,14 +194,13 @@ ARG DB=sqlite,mysql,postgresql
 ARG DB=sqlite,mysql,postgresql,enable_mimalloc
 {% endif %}
 
-# Builds your dependencies and removes the
-# dummy project, except the target folder
+# Builds your dependencies and removes the dummy project, except the target folder
 # This folder contains the compiled dependencies
 RUN . /env-cargo && \
 {% if base == "debian" %}
-    {{ xx_cargo_config() }} && \
+    {{ xx_cargo_config() }} --bin vaultwarden && \
 {% elif base == "alpine" %}
-    cargo auditable build --locked --features ${DB} --profile "${CARGO_PROFILE}" --target="${CARGO_TARGET}" && \
+    cargo auditable build --locked --offline --features ${DB} --profile "${CARGO_PROFILE}" --target="${CARGO_TARGET}" --bin vaultwarden && \
 {% endif %}
     find . -not -path "./target*" -delete
 
@@ -191,7 +214,7 @@ ARG VW_VERSION
 RUN . /env-cargo && \
     # If the version is supplied, set it here to let cargo auditable use this
     if [ -n "${VW_VERSION:-}" ]; then \
-        cargo set-version -p vaultwarden "${VW_VERSION%% *}"; \
+        cargo set-version --offline -p vaultwarden "${VW_VERSION%% *}"; \
     fi && \
     # Make sure that we actually build the project by updating the src/main.rs timestamp
     # Also do this for build.rs to ensure the version is rechecked
@@ -200,7 +223,7 @@ RUN . /env-cargo && \
 {% if base == "debian" %}
     {{ xx_cargo_config() }} && \
 {% elif base == "alpine" %}
-    cargo auditable build --locked --features ${DB} --profile "${CARGO_PROFILE}" --target="${CARGO_TARGET}" && \
+    cargo auditable build --locked --offline --features ${DB} --profile "${CARGO_PROFILE}" --target="${CARGO_TARGET}" && \
 {% endif %}
     if [ "${CARGO_PROFILE}" = "dev" ] ; then \
         ln -vfsr "/app/target/${CARGO_TARGET}/debug" /app/target/final ; \
